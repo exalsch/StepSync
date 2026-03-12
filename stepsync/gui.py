@@ -54,6 +54,7 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         self._session_metadata: SessionMetadata | None = None
         self._session_started_monotonic: float | None = None
         self._timer_job: str | None = None
+        self._last_manual_path: Path | None = None
         self._is_recording = False
 
         self._build_layout()
@@ -93,7 +94,7 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
 
         status_frame = ctk.CTkFrame(self)
         status_frame.grid(row=2, column=0, padx=24, pady=10, sticky="ew")
-        status_frame.grid_columnconfigure((0, 1, 2), weight=1)
+        status_frame.grid_columnconfigure((0, 1), weight=1)
 
         self.status_label = ctk.CTkLabel(status_frame, text="Idle", font=ctk.CTkFont(size=18, weight="bold"))
         self.status_label.grid(row=0, column=0, padx=16, pady=16, sticky="w")
@@ -101,8 +102,20 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         self.timer_label = ctk.CTkLabel(status_frame, text="00:00", font=ctk.CTkFont(size=18))
         self.timer_label.grid(row=0, column=1, padx=16, pady=16)
 
-        self.toggle_button = ctk.CTkButton(status_frame, text="Start Recording", command=self._toggle_recording)
-        self.toggle_button.grid(row=0, column=2, padx=16, pady=16, sticky="e")
+        button_frame = ctk.CTkFrame(status_frame, fg_color="transparent")
+        button_frame.grid(row=0, column=2, padx=16, pady=16, sticky="e")
+
+        self.open_manual_button = ctk.CTkButton(
+            button_frame,
+            text="Open Manual",
+            command=self._open_manual,
+            state="disabled",
+            width=130,
+        )
+        self.open_manual_button.grid(row=0, column=0, padx=(0, 10))
+
+        self.toggle_button = ctk.CTkButton(button_frame, text="Start Recording", command=self._toggle_recording, width=150)
+        self.toggle_button.grid(row=0, column=1)
 
         log_frame = ctk.CTkFrame(self)
         log_frame.grid(row=3, column=0, padx=24, pady=(10, 24), sticky="nsew")
@@ -157,6 +170,7 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         self._is_recording = True
         self.status_label.configure(text="Recording")
         self.toggle_button.configure(text="Stop Recording")
+        self.open_manual_button.configure(state="disabled")
         self.log(f"Session created: {paths.root}")
         self._schedule_timer()
 
@@ -197,7 +211,10 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         else:
             self.status_label.configure(text="Complete")
             if manual_path is not None:
+                self._last_manual_path = manual_path
                 self.log(f"Manual created: {manual_path}")
+                self.open_manual_button.configure(state="normal")
+                self._open_path(manual_path)
             if screenshots_dir is not None:
                 self._open_path(screenshots_dir)
 
@@ -244,6 +261,12 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         if updated:
             self.update_idletasks()
         self.after(150, self._flush_logs)
+
+    def _open_manual(self) -> None:
+        if self._last_manual_path is None:
+            self.log("No generated manual is available yet.")
+            return
+        self._open_path(self._last_manual_path)
 
     def _open_path(self, path: Path) -> None:
         try:
