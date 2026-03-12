@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stepsync"
+version = "0.1.0"
+description = "Desktop capture and voice transcription app for building software manuals."
+readme = "ReadMe.md"
+requires-python = ">=3.10"
+dependencies = [
+    "customtkinter>=5.2.2",
+    "mss>=10.1.0",
+    "sounddevice>=0.5.2",
+    "soundfile>=0.13.1",
+    "faster-whisper>=1.2.0",
+    "requests>=2.32.3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.5",
+]
+
+[project.scripts]
+stepsync = "stepsync.main:main"
+
+[tool.setuptools.packages.find]
+include = ["stepsync*"]
