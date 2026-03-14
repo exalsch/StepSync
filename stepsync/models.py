@@ -33,7 +33,8 @@ class SessionPaths:
     audio_file: Path
     metadata_file: Path
     transcript_file: Path
-    manual_file: Path
+    instructions_markdown_file: Path
+    instructions_json_file: Path
 
 
 @dataclass(slots=True)
@@ -42,7 +43,8 @@ class SessionMetadata:
     created_at_iso: str
     base_directory: str
     audio_file: str
-    screenshot_interval_seconds: float
+    documentation_overview: str
+    transcription_model: str
     screenshots: list[ScreenshotRecord] = field(default_factory=list)
 
     def to_dict(self) -> dict:

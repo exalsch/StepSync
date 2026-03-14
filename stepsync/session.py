@@ -13,30 +13,34 @@ class SessionManager:
     def __init__(self) -> None:
         self._lock = Lock()
 
-    def create_session(self, base_directory: str | Path, interval_seconds: float) -> tuple[SessionPaths, SessionMetadata]:
+    def create_session(
+        self,
+        base_directory: str | Path,
+        documentation_overview: str,
+        transcription_model: str,
+    ) -> tuple[SessionPaths, SessionMetadata]:
         base_path = Path(base_directory).expanduser().resolve()
         base_path.mkdir(parents=True, exist_ok=True)
 
         session_root = base_path / default_session_name()
         session_root.mkdir(parents=True, exist_ok=False)
 
-        screenshots_dir = session_root / "screenshots"
-        screenshots_dir.mkdir(parents=True, exist_ok=True)
-
         paths = SessionPaths(
             root=session_root,
-            screenshots_dir=screenshots_dir,
+            screenshots_dir=session_root,
             audio_file=session_root / "audio.wav",
             metadata_file=session_root / "metadata.json",
             transcript_file=session_root / "transcript.json",
-            manual_file=session_root / "manual.md",
+            instructions_markdown_file=session_root / "instructions.md",
+            instructions_json_file=session_root / "instructions.json",
         )
         metadata = SessionMetadata(
             session_name=session_root.name,
             created_at_iso=datetime.now().isoformat(timespec="seconds"),
             base_directory=str(base_path),
             audio_file=paths.audio_file.name,
-            screenshot_interval_seconds=interval_seconds,
+            documentation_overview=documentation_overview.strip(),
+            transcription_model=transcription_model.strip(),
         )
         self.write_metadata(paths.metadata_file, metadata)
         return paths, metadata
