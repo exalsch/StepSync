@@ -218,29 +218,23 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         )
         self.transcription_model_hint.grid(row=3, column=0, columnspan=3, padx=16, pady=(0, 6), sticky="w")
 
-        capture_mode_label = ctk.CTkLabel(controls, text="Capture Source")
-        capture_mode_label.grid(row=4, column=0, padx=16, pady=(6, 8), sticky="w")
-
         self.capture_mode_var = ctk.StringVar(
             value="Selected Window" if self._window_manager is not None else "Entire Screen"
         )
-        capture_mode = ctk.CTkSegmentedButton(
+        self._capture_window_switch_var = ctk.BooleanVar(
+            value=self._window_manager is not None,
+        )
+        capture_mode_switch = ctk.CTkSwitch(
             controls,
-            values=["Entire Screen", "Selected Window"],
-            variable=self.capture_mode_var,
-            command=self._handle_capture_mode_change,
+            text="Capture selected window",
+            variable=self._capture_window_switch_var,
+            command=self._handle_capture_mode_toggle,
+            onvalue=True,
+            offvalue=False,
         )
-        capture_mode.grid(row=4, column=1, padx=(0, 10), pady=(6, 8), sticky="ew")
-        capture_mode.configure(
-            selected_color="#f97316",
-            selected_hover_color="#ea580c",
-            unselected_color="#e9d5ff",
-            unselected_hover_color="#ddd6fe",
-            text_color="#1f2937",
-            text_color_disabled="#9ca3af",
-        )
+        capture_mode_switch.grid(row=4, column=0, columnspan=2, padx=16, pady=(6, 8), sticky="w")
         if self._window_manager is None:
-            capture_mode.configure(state="disabled")
+            capture_mode_switch.configure(state="disabled")
 
         refresh_windows_button = ctk.CTkButton(
             controls,
@@ -450,6 +444,7 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
             if isinstance(capture_mode, str) and capture_mode in valid_capture_modes:
                 if capture_mode == "Entire Screen" or self._window_manager is not None:
                     self.capture_mode_var.set(capture_mode)
+                    self._capture_window_switch_var.set(capture_mode == "Selected Window")
 
             selected_window = settings.get("target_window")
             if isinstance(selected_window, str) and selected_window.strip():
@@ -553,6 +548,13 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
             self._stop_session()
         else:
             self._start_session()
+
+    def _handle_capture_mode_toggle(self) -> None:
+        if self._capture_window_switch_var.get():
+            self.capture_mode_var.set("Selected Window")
+        else:
+            self.capture_mode_var.set("Entire Screen")
+        self._handle_capture_mode_change(self.capture_mode_var.get())
 
     def _handle_capture_mode_change(self, _value: str) -> None:
         if self.capture_mode_var.get() == "Selected Window" and self._window_manager is not None and not self._windows_by_label:
