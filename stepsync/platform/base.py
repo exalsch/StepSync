@@ -76,6 +76,10 @@ class BaseWindowManager(ABC):
     def get_window(self, window_id: int) -> WindowInfo | None:
         """Return the WindowInfo for *window_id*, or None if not found."""
 
+    def get_window_at_point(self, x: int, y: int) -> WindowInfo | None:
+        """Return the top-level window under screen coordinates (*x*, *y*)."""
+        return None
+
 
 class BaseCursorOverlay(ABC):
     """Floating highlight ring that follows the mouse cursor."""

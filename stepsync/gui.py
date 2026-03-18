@@ -22,6 +22,7 @@ from stepsync.processing.transcriber import (
 from stepsync.session import SessionManager
 from stepsync.settings_store import SettingsStore
 from stepsync.ui.region_selector import FrozenRegionSelector
+from stepsync.ui.window_picker import WindowPicker
 
 try:
     from tkinter import filedialog, messagebox
@@ -260,7 +261,15 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
             values=["No window selected"],
             state="readonly",
         )
-        self.window_selector.grid(row=5, column=1, columnspan=2, padx=(0, 16), pady=8, sticky="ew")
+        self.window_selector.grid(row=5, column=1, padx=0, pady=8, sticky="ew")
+
+        picker_button = WindowPicker(
+            controls,
+            on_window_picked=self._on_window_picked,
+            own_hwnd_getter=self._get_own_window_id,
+        )
+        picker_button.grid(row=5, column=2, padx=(4, 16), pady=8, sticky="w")
+        self._apply_button_palette(picker_button, ACCENT_BUTTON_FG, ACCENT_BUTTON_HOVER)
 
         settings_row = ctk.CTkFrame(controls, fg_color="transparent")
         settings_row.grid(row=6, column=0, columnspan=3, padx=16, pady=(6, 8), sticky="ew")
@@ -629,6 +638,21 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         if selected != "No window selected":
             self._saved_window_selection = selected
         self.log(f"Window list refreshed: {len(self._windows_by_label)} available.")
+
+    def _on_window_picked(self, window: WindowInfo) -> None:
+        """Called by the WindowPicker when the user drag-selects a window."""
+        label = window.display_name
+        self._windows_by_label[label] = window
+        # Ensure the label is in the combobox values
+        current_values = list(self._windows_by_label)
+        self.window_selector.configure(values=current_values or ["No window selected"])
+        self.window_selection_var.set(label)
+        self._saved_window_selection = label
+        # Auto-enable "Capture single target window" mode
+        if not self._capture_window_switch_var.get():
+            self._capture_window_switch_var.set(True)
+            self._handle_capture_mode_toggle()
+        self.log(f"Window picked: {label}")
 
     def _get_target_window(self) -> WindowInfo | None:
         if self.capture_mode_var.get() != "Selected Window":

@@ -103,3 +103,16 @@ class WindowsWindowManager(BaseWindowManager):
             if window.window_id == window_id:
                 return window
         return None
+
+    def get_window_at_point(self, x: int, y: int) -> WindowInfo | None:
+        if not self.is_supported():
+            return None
+        hwnd = win32gui.WindowFromPoint((x, y))
+        if not hwnd:
+            return None
+        # Walk up to the top-level (root) window
+        GA_ROOT = 2
+        hwnd = win32gui.GetAncestor(hwnd, GA_ROOT)
+        if not hwnd:
+            return None
+        return self.get_window(hwnd)
