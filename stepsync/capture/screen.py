@@ -54,18 +54,19 @@ class ScreenCapturer:
         from PIL import Image
 
         with mss.mss() as sct:
-            primary_monitor = sct.monitors[1]
-            shot = sct.grab(primary_monitor)
+            # monitors[0] is the virtual screen spanning all monitors
+            virtual_screen = sct.monitors[0]
+            shot = sct.grab(virtual_screen)
             image = Image.frombytes("RGB", shot.size, shot.rgb)
             if include_cursor_marker:
                 self._draw_cursor_marker(
                     image=image,
-                    region_left=primary_monitor["left"],
-                    region_top=primary_monitor["top"],
+                    region_left=virtual_screen["left"],
+                    region_top=virtual_screen["top"],
                     region_width=shot.size.width,
                     region_height=shot.size.height,
                 )
-            return image, primary_monitor
+            return image, virtual_screen
 
     def save_image_capture(
         self,

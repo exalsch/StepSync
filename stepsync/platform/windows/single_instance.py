@@ -8,12 +8,12 @@ from stepsync.platform.base import BaseSingleInstance
 try:
     import win32pipe
     import win32file
+    import win32event
     import pywintypes
     _WIN32_AVAILABLE = True
 except ImportError:
     _WIN32_AVAILABLE = False
 
-_PIPE_TIMEOUT_MS = 250
 _PIPE_BUFFER = 512
 
 
@@ -29,7 +29,7 @@ class WindowsSingleInstance(BaseSingleInstance):
         self._pipe_name = _pipe_name(app_name)
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
-        self._pipe_handle = None
+        self._cancel_event = None  # win32 event to unblock ConnectNamedPipe
 
     def notify_existing_instance(self) -> bool:
         if not _WIN32_AVAILABLE:
@@ -53,10 +53,10 @@ class WindowsSingleInstance(BaseSingleInstance):
     def start(self, on_show_requested: callable) -> None:
         if not _WIN32_AVAILABLE:
             return
-        # Check if another instance is already running
         if self.notify_existing_instance():
             raise RuntimeError("Another StepSync instance is already running.")
 
+        self._cancel_event = win32event.CreateEvent(None, True, False, None)
         self._stop_event.clear()
         self._thread = threading.Thread(
             target=self._serve, args=(on_show_requested,), daemon=True
@@ -65,36 +65,64 @@ class WindowsSingleInstance(BaseSingleInstance):
 
     def stop(self) -> None:
         self._stop_event.set()
-        if self._pipe_handle is not None:
+        # Signal the overlapped event to unblock ConnectNamedPipe
+        if self._cancel_event is not None:
             try:
-                win32file.CloseHandle(self._pipe_handle)
+                win32event.SetEvent(self._cancel_event)
             except Exception:  # noqa: BLE001
                 pass
-            self._pipe_handle = None
         if self._thread is not None:
-            self._thread.join(timeout=1.0)
+            self._thread.join(timeout=2.0)
             self._thread = None
+        if self._cancel_event is not None:
+            try:
+                win32file.CloseHandle(self._cancel_event)
+            except Exception:  # noqa: BLE001
+                pass
+            self._cancel_event = None
 
     def _serve(self, on_show_requested: callable) -> None:
         while not self._stop_event.is_set():
             try:
                 pipe = win32pipe.CreateNamedPipe(
                     self._pipe_name,
-                    win32pipe.PIPE_ACCESS_INBOUND,
+                    win32pipe.PIPE_ACCESS_INBOUND | win32file.FILE_FLAG_OVERLAPPED,
                     win32pipe.PIPE_TYPE_BYTE | win32pipe.PIPE_READMODE_BYTE | win32pipe.PIPE_WAIT,
                     1,
                     _PIPE_BUFFER,
                     _PIPE_BUFFER,
-                    _PIPE_TIMEOUT_MS,
+                    0,
                     None,
                 )
-                self._pipe_handle = pipe
-                # Wait for a client; ConnectNamedPipe blocks until connected or error
+
+                # Use overlapped ConnectNamedPipe so we can cancel via event
+                overlapped = pywintypes.OVERLAPPED()
+                overlapped.hEvent = win32event.CreateEvent(None, True, False, None)
+
                 try:
-                    win32pipe.ConnectNamedPipe(pipe, None)
+                    win32pipe.ConnectNamedPipe(pipe, overlapped)
                 except pywintypes.error:
+                    pass
+
+                # Wait for either a client connection or the cancel signal
+                result = win32event.WaitForMultipleObjects(
+                    [overlapped.hEvent, self._cancel_event],
+                    False,  # wait for ANY
+                    1000,   # 1 second timeout for periodic stop check
+                )
+
+                if result == win32event.WAIT_TIMEOUT:
+                    win32file.CloseHandle(overlapped.hEvent)
                     win32file.CloseHandle(pipe)
                     continue
+
+                if result != win32event.WAIT_OBJECT_0:
+                    # Cancel event or error — exit
+                    win32file.CloseHandle(overlapped.hEvent)
+                    win32file.CloseHandle(pipe)
+                    break
+
+                win32file.CloseHandle(overlapped.hEvent)
 
                 try:
                     _, data = win32file.ReadFile(pipe, _PIPE_BUFFER)
@@ -104,7 +132,6 @@ class WindowsSingleInstance(BaseSingleInstance):
                     pass
                 finally:
                     win32file.CloseHandle(pipe)
-                    self._pipe_handle = None
             except pywintypes.error:
                 if self._stop_event.is_set():
                     break

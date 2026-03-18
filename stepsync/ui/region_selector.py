@@ -159,10 +159,11 @@ def _draw_arrow(draw: ImageDraw.ImageDraw, start: tuple[int, int], end: tuple[in
 
 
 class FrozenRegionSelector:
-    def __init__(self, owner, frozen_image: Image.Image, logger=None) -> None:
+    def __init__(self, owner, frozen_image: Image.Image, logger=None, screen_offset: tuple[int, int] = (0, 0)) -> None:
         self._owner = owner
         self._frozen_image = frozen_image
         self._logger = logger or (lambda _message: None)
+        self._screen_offset = screen_offset
         self._overlay = None
         self._canvas = None
         self._photo_image = None
@@ -200,12 +201,12 @@ class FrozenRegionSelector:
         overlay.withdraw()
         overlay.overrideredirect(True)
         overlay.attributes("-topmost", True)
-        try:
-            overlay.attributes("-fullscreen", True)
-        except Exception:  # noqa: BLE001
-            overlay.geometry(
-                f"{self._frozen_image.width}x{self._frozen_image.height}+0+0"
-            )
+        # Use explicit geometry to span the full virtual screen (all monitors).
+        # -fullscreen only covers the primary monitor on Windows.
+        offset_x, offset_y = self._screen_offset
+        overlay.geometry(
+            f"{self._frozen_image.width}x{self._frozen_image.height}+{offset_x}+{offset_y}"
+        )
         overlay.configure(cursor="crosshair")
         overlay.lift()
 

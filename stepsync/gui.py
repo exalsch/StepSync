@@ -607,6 +607,10 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
             self.log(f"Could not refresh windows: {exc}")
             return
 
+        own_hwnd = self._get_own_window_id()
+        if own_hwnd is not None:
+            windows = [w for w in windows if w.window_id != own_hwnd]
+
         self._windows_by_label = {window.display_name: window for window in windows}
         values = list(self._windows_by_label) or ["No window selected"]
         self.window_selector.configure(values=values)
@@ -791,40 +795,59 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         self._open_path(self._last_instructions_path)
 
     def _open_screen_recording_settings(self) -> None:
-        if platform.system() != "Darwin":
-            self.log("Screen Recording settings shortcut is only available on macOS.")
-            return
-
-        uri = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-        try:
-            subprocess.run(["open", uri], check=False)
-            self.log("Opened macOS Screen Recording settings.")
-        except OSError as exc:
-            self.log(f"Could not open Screen Recording settings: {exc}")
+        if platform.system() == "Darwin":
+            uri = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+            try:
+                subprocess.run(["open", uri], check=False)
+                self.log("Opened macOS Screen Recording settings.")
+            except OSError as exc:
+                self.log(f"Could not open Screen Recording settings: {exc}")
+        elif platform.system() == "Windows":
+            try:
+                subprocess.run(["start", "ms-settings:privacy-graphicscaptureprogrammatic"], shell=True, check=False)
+                self.log("Opened Windows Screen Capture settings.")
+            except OSError as exc:
+                self.log(f"Could not open Screen Capture settings: {exc}")
 
     def _open_microphone_settings(self) -> None:
-        if platform.system() != "Darwin":
-            self.log("Microphone settings shortcut is only available on macOS.")
-            return
-
-        uri = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-        try:
-            subprocess.run(["open", uri], check=False)
-            self.log("Opened macOS Microphone settings.")
-        except OSError as exc:
-            self.log(f"Could not open Microphone settings: {exc}")
+        if platform.system() == "Darwin":
+            uri = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+            try:
+                subprocess.run(["open", uri], check=False)
+                self.log("Opened macOS Microphone settings.")
+            except OSError as exc:
+                self.log(f"Could not open Microphone settings: {exc}")
+        elif platform.system() == "Windows":
+            try:
+                subprocess.run(["start", "ms-settings:privacy-microphone"], shell=True, check=False)
+                self.log("Opened Windows Microphone settings.")
+            except OSError as exc:
+                self.log(f"Could not open Microphone settings: {exc}")
 
     def _open_accessibility_settings(self) -> None:
-        if platform.system() != "Darwin":
-            self.log("Accessibility settings shortcut is only available on macOS.")
-            return
+        if platform.system() == "Darwin":
+            uri = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+            try:
+                subprocess.run(["open", uri], check=False)
+                self.log("Opened macOS Accessibility settings.")
+            except OSError as exc:
+                self.log(f"Could not open Accessibility settings: {exc}")
+        elif platform.system() == "Windows":
+            try:
+                subprocess.run(["start", "ms-settings:easeofaccess-display"], shell=True, check=False)
+                self.log("Opened Windows Accessibility settings.")
+            except OSError as exc:
+                self.log(f"Could not open Accessibility settings: {exc}")
 
-        uri = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    def _get_own_window_id(self) -> int | None:
+        if platform.system() != "Windows":
+            return None
         try:
-            subprocess.run(["open", uri], check=False)
-            self.log("Opened macOS Accessibility settings.")
-        except OSError as exc:
-            self.log(f"Could not open Accessibility settings: {exc}")
+            import ctypes
+            hwnd = ctypes.windll.user32.GetParent(self.winfo_id())
+            return hwnd if hwnd else self.winfo_id()
+        except Exception:  # noqa: BLE001
+            return None
 
     @staticmethod
     def _permission_target_label() -> str:
@@ -924,7 +947,7 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
             self.log("Cannot capture a frozen region because no active session is available.")
             return
         try:
-            frozen_image, _monitor = self._screen_capturer.capture_primary_screen_image(include_cursor_marker=False)
+            frozen_image, monitor = self._screen_capturer.capture_primary_screen_image(include_cursor_marker=False)
         except Exception as exc:  # noqa: BLE001
             self.log(f"Could not freeze the screen for region capture: {exc}")
             return
@@ -934,7 +957,7 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
             self.lower()
         except Exception:  # noqa: BLE001
             pass
-        selector = FrozenRegionSelector(self, frozen_image, logger=self.log)
+        selector = FrozenRegionSelector(self, frozen_image, logger=self.log, screen_offset=(monitor["left"], monitor["top"]))
         self._region_selector = selector
         selector.open(
             on_complete=self._finish_manual_region_capture,
@@ -1026,6 +1049,13 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
             self.log(f"Could not open output folder automatically: {exc}")
 
     def _on_close(self) -> None:
+        if self._is_recording:
+            try:
+                self._audio_recorder.stop()
+                self._screen_capturer.stop()
+            except Exception:  # noqa: BLE001
+                pass
+            self._is_recording = False
         self._persist_ui_settings()
         self.destroy()
 
