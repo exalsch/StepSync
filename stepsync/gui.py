@@ -10,9 +10,9 @@ from threading import Event, Lock, Thread
 
 from stepsync.capture.audio import AudioRecorder
 from stepsync.capture.screen import ScreenCapturer
-from stepsync.capture.window_target import MacOSWindowManager, WindowInfo
 from stepsync.models import ScreenshotRecord, SessionMetadata, SessionPaths
 from stepsync.pipeline import ProcessingPipeline
+from stepsync.platform import CursorOverlay, HotkeyListener, SingleInstance, WindowInfo, WindowManager
 from stepsync.processing.transcriber import (
     FasterWhisperTranscriber,
     TRANSCRIPTION_MODELS,
@@ -36,17 +36,12 @@ else:
     _GUI_IMPORT_ERROR = None
 
 try:
-    import AppKit
-except ModuleNotFoundError:
-    AppKit = None
-
-try:
     from ApplicationServices import (
         AXIsProcessTrusted,
         AXIsProcessTrustedWithOptions,
         kAXTrustedCheckOptionPrompt,
     )
-except ModuleNotFoundError:
+except (ModuleNotFoundError, ImportError):
     AXIsProcessTrusted = None
     AXIsProcessTrustedWithOptions = None
     kAXTrustedCheckOptionPrompt = None
@@ -106,7 +101,7 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         self._pipeline = ProcessingPipeline(logger=self.log)
         self._audio_recorder = AudioRecorder(logger=self.log)
         self._screen_capturer = ScreenCapturer(logger=self.log, capture_callback=self._handle_screenshot)
-        self._window_manager = MacOSWindowManager(logger=self.log) if MacOSWindowManager.is_supported() else None
+        self._window_manager = WindowManager(logger=self.log) if WindowManager.is_supported() else None
 
         self._session_paths: SessionPaths | None = None
         self._session_metadata: SessionMetadata | None = None
@@ -117,10 +112,8 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         self._is_recording = False
         self._window_hidden_for_recording = False
         self._windows_by_label: dict[str, WindowInfo] = {}
-        self._global_key_monitor = None
-        self._local_key_monitor = None
+        self._hotkey_listener: HotkeyListener | None = None
         self._manual_capture_request_event = Event()
-        self._last_manual_hotkey_at = 0.0
         self._hotkey_permission_prompted = False
         self._is_downloading_model = False
         self._model_warmup_lock = Lock()
@@ -866,28 +859,21 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         return None
 
     def _start_hotkey_listener(self) -> None:
-        if platform.system() != "Darwin":
-            self.log("Global hotkey support is currently available only on macOS.")
+        if not HotkeyListener.is_supported():
+            self.log("Global hotkey support is unavailable on this platform.")
             return
-        if AppKit is None:
-            self.log("Global hotkey support is unavailable because AppKit is not installed.")
-            return
-
         try:
-            mask = AppKit.NSEventMaskKeyDown | AppKit.NSEventMaskFlagsChanged
-            self._global_key_monitor = AppKit.NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(
-                mask,
-                self._handle_global_hotkey_event,
-            )
-            self._local_key_monitor = AppKit.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(
-                mask,
-                self._handle_local_hotkey_event,
-            )
+            self._hotkey_listener = HotkeyListener()
+            self._hotkey_listener.start(self._on_shift_hotkey)
             self.log("Global hotkey listener started. Press Shift while recording to capture a screenshot.")
             if not self._has_hotkey_permission():
                 self.log("Shift-triggered screenshots need macOS Accessibility permission.")
         except Exception as exc:  # noqa: BLE001
             self.log(f"Could not start global hotkey listener: {exc}")
+
+    def _on_shift_hotkey(self) -> None:
+        if self._is_recording:
+            self._manual_capture_request_event.set()
 
     def _has_hotkey_permission(self) -> bool:
         if platform.system() != "Darwin":
@@ -921,30 +907,6 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
                 "Shift-triggered screenshots need macOS Accessibility permission.\n\n"
                 "Allow StepSync in System Settings > Privacy & Security > Accessibility, then restart the app.",
             )
-
-    def _handle_global_hotkey_event(self, event) -> None:
-        self._queue_manual_capture_from_event(event)
-
-    def _handle_local_hotkey_event(self, event):
-        self._queue_manual_capture_from_event(event)
-        return event
-
-    def _queue_manual_capture_from_event(self, event) -> None:
-        if not self._is_recording:
-            return
-        event_type = int(event.type())
-        if event_type == int(AppKit.NSEventTypeFlagsChanged):
-            if int(event.keyCode()) not in {56, 60}:
-                return
-            if not bool(int(event.modifierFlags()) & int(AppKit.NSEventModifierFlagShift)):
-                return
-        else:
-            return
-        now = time.monotonic()
-        if now - self._last_manual_hotkey_at < 0.2:
-            return
-        self._last_manual_hotkey_at = now
-        self._manual_capture_request_event.set()
 
     def _drain_manual_capture_request(self) -> None:
         if not self._manual_capture_request_event.is_set():
@@ -1090,16 +1052,10 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         if self._single_instance_manager is not None:
             self._single_instance_manager.stop()
             self._single_instance_manager = None
-        if self._global_key_monitor is not None and AppKit is not None:
+        if self._hotkey_listener is not None:
             try:
-                AppKit.NSEvent.removeMonitor_(self._global_key_monitor)
+                self._hotkey_listener.stop()
             except Exception:  # noqa: BLE001
                 pass
-            self._global_key_monitor = None
-        if self._local_key_monitor is not None and AppKit is not None:
-            try:
-                AppKit.NSEvent.removeMonitor_(self._local_key_monitor)
-            except Exception:  # noqa: BLE001
-                pass
-            self._local_key_monitor = None
+            self._hotkey_listener = None
         super().destroy()

@@ -21,6 +21,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+windows = [
+    "pywin32>=306",
+    "psutil>=6.0.0",
+]
 dev = [
     "pyinstaller>=6.17.0",
     "pytest>=8.3.5",

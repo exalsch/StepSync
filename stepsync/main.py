@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import sys
 
-from stepsync.single_instance import SingleInstanceManager
+from stepsync.platform import SingleInstance
 
 
 def main() -> int:
-    instance_manager = SingleInstanceManager()
+    instance_manager = SingleInstance()
     if instance_manager.notify_existing_instance():
         return 0
 
