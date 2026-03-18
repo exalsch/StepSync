@@ -224,15 +224,18 @@ class StepSyncApp(ctk.CTk if ctk is not None else object):
         self._capture_window_switch_var = ctk.BooleanVar(
             value=self._window_manager is not None,
         )
+        capture_mode_frame = ctk.CTkFrame(controls, fg_color="transparent")
+        capture_mode_frame.grid(row=4, column=0, columnspan=2, padx=16, pady=(6, 8), sticky="w")
+        ctk.CTkLabel(capture_mode_frame, text="Entire Screen(s)").pack(side="left", padx=(0, 8))
         capture_mode_switch = ctk.CTkSwitch(
-            controls,
-            text="Capture selected window",
+            capture_mode_frame,
+            text="Capture single target window",
             variable=self._capture_window_switch_var,
             command=self._handle_capture_mode_toggle,
             onvalue=True,
             offvalue=False,
         )
-        capture_mode_switch.grid(row=4, column=0, columnspan=2, padx=16, pady=(6, 8), sticky="w")
+        capture_mode_switch.pack(side="left")
         if self._window_manager is None:
             capture_mode_switch.configure(state="disabled")
 
